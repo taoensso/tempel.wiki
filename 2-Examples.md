@@ -20,17 +20,14 @@ We'll create and maintain a secret `KeyChain` for each user, storing these only 
 Let's start by manually creating a **privileged admin account**. We'll use this account's `KeyChain` as a backup key when encrypting the `KeyChain`s of other user accounts:
 
 ```clojure
-(defonce _create-admin-user
-  (do
-    (swap! my-users-db_ assoc "Admin"
-      (tempel/keychain-encrypt (tempel/keychain)
-        {:pbkdf-nwf :ref-2000-msecs      ; Override default in *config*
-         :password  "admin-secret-password"}))
-    nil))
-
 (defonce admin-public-keychain
-  ;; Public component of the admin user's `KeyChain`
-  (:keychain (tempel/public-data (get-encrypted-keychain "Admin"))))
+  (let [kc (tempel/keychain)]
+    (swap! my-users-db_ assoc "Admin"
+      (tempel/keychain-encrypt kc
+        {:pbkdf-nwf :ref-2000-msecs
+         :password  "admin-secret-password"}))
+    ;; Pin the public keys from the trusted original, not unverified DB data.
+    (tempel/keychain-thaw-public (tempel/keychain-freeze-public kc))))
 
 admin-public-keychain
 ;; => #taoensso.tempel.keys.KeyChain[{:n-pub 2, :secret? false} 0x47230e9]
@@ -66,7 +63,14 @@ See the `*config*` [docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
           {:password   user-password
            :backup-key admin-public-keychain})]
 
-    (swap! my-users-db_ assoc user-id encrypted-keychain)
+    ;; Create account only if user doesn't already exist, otherwise
+    ;; we'd replace (and lose) the existing user's `KeyChain`!
+    (swap! my-users-db_
+      (fn [db]
+        (if (contains? db user-id)
+          (throw (ex-info "User already exists" {:user-id user-id}))
+          (assoc db user-id encrypted-keychain))))
+
     unencrypted-keychain))
 
 (user-create-new-account! "Alice" "alice-secret-password")
@@ -148,7 +152,8 @@ See the `*config*` [docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
 
             (let [new-encrypted-keychain
                   (tempel/keychain-encrypt decrypted-keychain
-                    {:password new-user-password})]
+                    {:password   new-user-password
+                     :backup-key admin-public-keychain})] ; Keep for password resets
 
               (password-rate-limiter :rl/reset user-id)
               (swap! my-users-db_ assoc user-id new-encrypted-keychain)
@@ -167,7 +172,13 @@ See the `*config*` [docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
 
 ## Reset forgotten password
 
-This is where we'll make use of the backup admin key we setup earlier:
+This is where we'll make use of the backup admin key we setup earlier.
+
+This example assumes trusted storage. **Backup recovery does not authenticate the
+original user**: anyone with the admin public key can construct a recoverable
+keychain. If database writes are untrusted, authenticate the stored envelope
+separately (for example, with a signature and a pinned verification key) before
+resetting a password. Pin the admin public key in trusted configuration too.
 
 ```clojure
 (defn user-reset-forgotten-password!
@@ -190,6 +201,7 @@ This is where we'll make use of the backup admin key we setup earlier:
           {:password   new-user-password
            :backup-key admin-public-keychain})]
 
+    (swap! my-users-db_ assoc user-id new-encrypted-user-keychain)
     decrypted-user-keychain))
 
 (user-reset-forgotten-password! "Alice" "admin-secret-password" "alice-secret-password")
@@ -329,6 +341,38 @@ This is an advanced version of the last example and would require a custom schem
 - Have 1 user act as the group/room owner.
 - Have the owner generate a random symmetric key for the group/room.
 - Have the owner distribute the shared key to every other user via [`encrypt-with-1-keypair`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#encrypt-with-1-keypair) or [`encrypt-with-2-keypairs`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#encrypt-with-2-keypairs), etc.
+
+### Share an organization's keychain
+
+Example use case: encrypt an organization's data once, while letting each member unlock it with their own private key.
+
+Create one shared `KeyChain`, then encrypt a copy for each member using their trusted public keychain:
+
+```clojure
+(let [org-keychain          (tempel/keychain {})
+      alice-secret-keychain (tempel/keychain {})
+      alice-public-keychain
+      (tempel/keychain-thaw-public
+        (tempel/keychain-freeze-public alice-secret-keychain))
+
+      ba-encrypted-keychain
+      (tempel/keychain-encrypt org-keychain {:key-pub alice-public-keychain})
+
+      ba-encrypted-data
+      (tempel/encrypt-with-symmetric-key (tempel/as-ba "Organization secret") org-keychain)
+
+      ;; Alice unlocks her copy of the shared keychain, then the data:
+      alice-org-keychain
+      (tempel/keychain-decrypt ba-encrypted-keychain {:key-prv alice-secret-keychain})]
+
+  (tempel/utf8-ba->str
+    (tempel/decrypt-with-symmetric-key ba-encrypted-data alice-org-keychain)))
+;; => "Organization secret"
+```
+
+Repeat `keychain-encrypt` with the same `org-keychain` for each member. Keep these encrypted copies in trusted storage: public-key encryption alone doesn't prove who shared the keychain.
+
+Anyone with the shared keychain can read and write the shared data. Removing their encrypted copy won't revoke keys they've already obtained; to exclude a former member from future data, use a new shared keychain and distribute it only to remaining members.
 
 # Public data
 
