@@ -79,6 +79,8 @@ See the `*config*` [docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
 
 ## Log in
 
+For a login that also requires a second factor, see the [MFA FAQ](./3-FAQ#can-i-use-sso-or-mfa-with-tempel).
+
 ```clojure
 (defonce password-rate-limiter
   ;; Basic in-memory rate limiter to help protect against brute-force

@@ -97,9 +97,29 @@ Benchmark on your own hardware, allowing for concurrent logins. Tempel stores th
 
 With **SSO** (e.g. OpenID Connect), a successful login doesn't by itself provide a decryption key. A simple approach is to ask for a separate password to unlock the user's `KeyChain`. Alternatively, your application can manage the encryption keys and grant access after SSO login, though this means the application can decrypt data without the user. Don't use access tokens or ID tokens as encryption keys: they can expire or change.
 
-With **MFA**, check both the password and the second factor before granting access or putting the decrypted `KeyChain` in a session. Tempel can handle the password check as in the [login example](./2-Examples#log-in); use your authentication library/provider to verify the second factor.
+**To require MFA at login**, use your authentication library/provider to verify a second factor (e.g. WebAuthn or TOTP) for the same account. In the [login example](./2-Examples#log-in), wait until both checks succeed before returning the decrypted `KeyChain` or starting a session. Rate-limit second-factor attempts too.
 
-For TOTP, you can store the long-lived TOTP secret inside the user's encrypted data and check the code after decryption. The short-lived code itself isn't suitable as an encryption password. This protects login, but doesn't add a second factor to offline decryption of a stolen password-encrypted keychain.
+This still lets anyone with the password decrypt a stolen copy of the keychain offline. If you keep the TOTP seed inside that keychain, they can also generate future login codes.
+
+**To require a second secret when unlocking a keychain with a password**, pass the secret as [Additional Keying Material (AKM)](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#help:akm). For example, generate it once per user with `(tempel/rand-ba 32)` and keep it on the user's device, separate from the encrypted keychain and its backups. Each unlock needs the same bytes, so a rotating TOTP code is unsuitable.
+
+```clojure
+(defn unlock-opts [password device-secret]
+  (when-not (and (bytes? device-secret) (= 32 (alength ^bytes device-secret)))
+    (throw (ex-info "Missing or invalid device secret" {})))
+  {:password password :ba-akm device-secret})
+
+;; At enrollment
+(def encrypted-kc (tempel/keychain-encrypt kc (unlock-opts password device-secret)))
+
+;; At login, read the secret from the device again
+(tempel/keychain-decrypt encrypted-kc (unlock-opts password device-secret))
+```
+
+- **When re-encrypting a keychain**, including after a password change or recovery, supply the device secret again. Passing `nil` as the AKM leaves the password sufficient to decrypt. Older password-only copies (e.g. in database backups) still unlock the same keys.
+- **For recovery**, a `:backup-key` can unlock the keychain without the user's password or per-call AKM. To require both inputs even if a backup key is configured, pass `:backup-key nil` when encrypting. Losing either input then means losing access to that copy.
+
+Other sources of AKM include a trusted key service that releases the user's secret after MFA, or a passkey that supports the [WebAuthn PRF extension](https://www.w3.org/TR/webauthn-3/#prf-extension). With PRF, use the same credential and input each time.
 
 # How fast is Tempel?
 
