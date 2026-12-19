@@ -10,7 +10,9 @@ Whenever you use cryptographic libraries/frameworks (including Tempel), please *
 
 # Setup
 
-Tempel v1.2+ requires **Java 17+**. Since v1.3, the default `KeyChain` also needs a JVM with [post-quantum support](./4-Post-quantum#jvm-requirements) (OpenJDK 17.0.21+, 21.0.13+, 25.0.4+, or 27+), or use the [classical recipe](./4-Post-quantum#keychain-recipes).
+Tempel v1.2+ requires **Java 17+**. Since v1.3, the default `KeyChain` also needs [post-quantum support](./4-Post-quantum#jvm-requirements). For older JVMs or Tempel readers, see the [classical recipe](./4-Post-quantum#keychain-recipes).
+
+Upgrading from v1.2? Check the [migration guide](./4-Post-quantum#migrating-existing-keychains-and-data) before writing new data, even if you keep your existing keys. The PBKDF2 password settings have changed too.
 
 Add the [relevant dependency](../#latest-releases) to your project:
 
@@ -50,7 +52,7 @@ This is a Java implementation of [⧉ scrypt](https://en.wikipedia.org/wiki/Scry
 - [⧉ scrypt](https://en.wikipedia.org/wiki/Scrypt) when it is present, or
 - [⧉ pbkdf2](https://en.wikipedia.org/wiki/PBKDF2) otherwise
 
-This isn't too important to understand in detail. My recommendation is just to include the above scrypt dependency unless you have a specific reason not to.
+If you choose scrypt, add the dependency to all readers (including recovery tools) before writers. See the [password settings FAQ](./3-FAQ#can-i-use-owasps-password-recommendations) for work factors and memory costs.
 
 # Usage
 

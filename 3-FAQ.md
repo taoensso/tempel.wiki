@@ -33,7 +33,7 @@ Please be **very careful** evaluating Tempel and/or other cryptographic librarie
 
 # Is my data quantum-safe?
 
-It depends on **how the data was written**.
+It depends on **how the data and its keys were protected**, including older copies.
 
 Designed to resist future quantum computers:
 
@@ -44,7 +44,7 @@ Not quantum-safe:
 
 - Data **already written with classical public keys** (e.g. by Tempel v1.2 or earlier), even after you upgrade your `KeyChain`s.
 - Anything written with `encrypt-with-2-keypairs` (classical only).
-- Anything recoverable through a **classical backup key**.
+- Anything recoverable through a **classical backup key**, including data whose keys were once stored in a `KeyChain` with that backup.
 
 See [post-quantum](./4-Post-quantum) for details, including how to migrate and how to require post-quantum keys.
 
@@ -70,7 +70,7 @@ This matters most if your application can be made to decrypt data supplied by an
 
 Tempel binds key wraps to their role (keychain, backup, or message) for ML-KEM keys and for signed encryption. But with classical keys (e.g. RSA, X25519), keychain and backup key wraps **aren't separated** from those of ordinary messages. So never expose a decryption service for a key that also protects keychains or backups.
 
-If you must share a key or password, use a different [AKM](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#help:akm) for each purpose. AKM doesn't protect backup recovery though, so backup keys should always be kept for backup use only.
+If you must share a key or password, use a different [AKM](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#help:akm) for each purpose. Backup recovery doesn't need the primary key's per-call `:ba-akm`. A global `:ba-akm` in `*config*` applies to the backup copy unless overridden in `:backup-opts`. Keep backup keys for backup use only.
 
 Decrypting with `:require-hmac? true` (see [`*config*`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#*config*)) also prevents one kind of Tempel output (e.g. an encrypted keychain) from being read as another. You can use this if none of your data was written with `:embed-hmac? false`.
 
@@ -89,7 +89,11 @@ For PBKDF2-HMAC-SHA-256 (used without the scrypt dependency), OWASP recommends a
 
 These match the linked work-factor recommendations as of September 2026. The `:ref-*-msecs` presets describe approximate runtimes on reference hardware, not OWASP requirements.
 
-Benchmark on your own hardware, allowing for concurrent logins. Tempel stores the chosen parameters with each encrypted item, so changing your config affects new encryptions only. To upgrade existing keychains, decrypt and re-encrypt them with the new settings when users next log in.
+Benchmark on your own hardware, allowing for concurrent logins. Tempel stores the work factor with each encrypted item. To upgrade existing keychains, decrypt and re-encrypt them with the new settings when users next log in.
+
+In v1.3 the PBKDF2 time presets allow about 12× as many iterations, including when used as a **reader limit** (`:pbkdf-nwf-max`). Recheck your resource budget and [rollback plan](./4-Post-quantum#migrating-existing-keychains-and-data).
+
+Existing numeric work factors and scrypt presets are unchanged. For PBKDF2, v1.3 accepts `:pbkdf-nwf` up to 65,535. v1.2 can't read values above 11,075.
 
 # Can I use SSO or MFA with Tempel?
 
