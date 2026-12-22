@@ -66,13 +66,13 @@ Please err on the side of being **overly cautious**.
 
 **Prefer separate keys** for encrypting keychains, encrypting other data, and backup recovery.
 
-This matters most if your application can be made to decrypt data supplied by an attacker and reveal the result. An encrypted keychain could then be presented as ordinary encrypted data, revealing its private keys.
+This matters most if your application can be made to decrypt data supplied by an attacker and reveal the result. With older Tempel versions or `:require-hmac? false`, an encrypted keychain could then be presented as ordinary encrypted data, revealing its private keys.
 
 Tempel binds key wraps to their role (keychain, backup, or message) for ML-KEM keys and for signed encryption. But with classical keys (e.g. RSA, X25519), keychain and backup key wraps **aren't separated** from those of ordinary messages. So never expose a decryption service for a key that also protects keychains or backups.
 
 If you must share a key or password, use a different [AKM](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#help:akm) for each purpose. Backup recovery doesn't need the primary key's per-call `:ba-akm`. A global `:ba-akm` in `*config*` applies to the backup copy unless overridden in `:backup-opts`. Keep backup keys for backup use only.
 
-Decrypting with `:require-hmac? true` (see [`*config*`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#*config*)) also prevents one kind of Tempel output (e.g. an encrypted keychain) from being read as another. You can use this if none of your data was written with `:embed-hmac? false`.
+Since v1.3, decrypting requires an [HMAC](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#*config*) by default. This prevents one kind of Tempel output (e.g. an encrypted keychain) from being read as another. Only use `:require-hmac? false` for trusted data written with `:embed-hmac? false`. On v1.2, set `:require-hmac? true` yourself.
 
 # Can I use OWASP's password recommendations?
 
@@ -153,7 +153,7 @@ Understanding what (not) to use and how to compose primitives into a coherent wh
 Tempel uses the JVM's crypto API, but wraps it to:
 
 1. Provide an idiomatic Clojure experience
-2. Work at a higher level (see [examples](2-Examples.md))
+2. Work at a higher level (see [examples](./2-Examples))
 3. Choose reasonable defaults, and highlight important choices
 4. Provide future-proof data formats with auto-updated algorithms and work factors over time
 

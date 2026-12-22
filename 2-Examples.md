@@ -335,7 +335,7 @@ Using [`encrypt-signed-with-2-keypairs`](https://cljdoc.org/d/com.taoensso/tempe
 
 - Only Bob, Alice, and a backup key (if configured) can decrypt. Alice's copy costs one extra key wrap (~1.2 KB with default `KeyChain`s): give `{:sender-readable? false}` when encrypting to leave it out.
 - Alice's signature binds the message to Bob. If Bob discloses the signature, it can also serve as evidence of authorship to others. Tempel returns the verified content and AAD and keeps the signature inside the envelope.
-- When rotating keys, keep old private AND public keys (at lower priority) to read older messages.
+- When rotating keys, keep old encryption keys (private AND public) and old public signing keys at lower priority to read older messages. Receivers also need the sender's old public signing keys.
 - With default `KeyChain`s (v1.3+), uses [post-quantum keys](./4-Post-quantum). Give `{:require-pq? true}` when encrypting and decrypting to require them.
 
 ### Send secret message between 2 users
@@ -382,7 +382,7 @@ This is an advanced version of the last example and would require a custom schem
 
 - Have 1 user act as the group/room owner.
 - Have the owner generate a random symmetric key for the group/room.
-- Have the owner distribute the shared key to every other user via [`encrypt-with-1-keypair`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#encrypt-with-1-keypair) or [`encrypt-with-2-keypairs`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#encrypt-with-2-keypairs), etc.
+- Have the owner distribute the shared key to every other user via [`encrypt-signed-with-2-keypairs`](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#encrypt-signed-with-2-keypairs), so that members can verify who sent it. Give `{:require-pq? true}` to require post-quantum keys. Avoid `encrypt-with-2-keypairs` here since it's classical only: a recorded copy could later reveal the shared key.
 
 ### Share an organization's keychain
 

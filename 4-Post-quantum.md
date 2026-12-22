@@ -66,6 +66,7 @@ With `:require-pq?` true, **every public-key encryption or signature** involved 
 
 - Set it in `*config*` to enforce it everywhere, or pass it as a call option.
 - To read older classical data with it set in `*config*`, pass `{:require-pq? false}` for that call.
+- **A classical backup copy counts, even if you don't use it.** So `keychain-decrypt` throws for a user whose stored `KeyChain` has a classical `:backup-key`, even with the right password. Don't set this in `*config*` until all such `KeyChain`s and data have been [migrated](#migrating-existing-keychains-and-data), or pass `{:require-pq? false}` when reading them.
 
 See the [`*config*` docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/api/taoensso.tempel#*config*) for details.
 
@@ -73,13 +74,15 @@ See the [`*config*` docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
 
 1. **Upgrade readers first**, including recovery tools. Each needs v1.3 on a [PQ-capable JVM](#jvm-requirements) before any `KeyChain` gets PQ keys. During a rolling deploy, use the [classical recipe](#keychain-recipes) for new chains until steps 1 and 2 are complete. Pass it to `keychain` per call. Setting it in `*config*` would also stop `keychain-add-missing-recommended-keys` from adding PQ keys by default.
 
-   **Rolling back to v1.2?** Even with classical keys, check PBKDF2 settings. v1.2 can't read new writes at `:ref-2000-msecs` or higher (`keychain-decrypt` can return nil even with the right password). Its `:pbkdf-nwf-max` at `:ref-1000-msecs` or below rejects even the new default. Keep writes within the oldest reader's limits until rollback is off the table.
+   **Rolling back to v1.2?** Even with classical keys, check PBKDF2 settings. v1.2 can't read new writes at `:ref-2000-msecs` or higher (`keychain-decrypt` can return nil even with the right password). Its `:pbkdf-nwf-max` at `:ref-1000-msecs` or below rejects even the new default. Keep writes within the oldest reader's limits until rollback is off the table. For example, `{:pbkdf-algo :pbkdf2-hmac-sha-256-v1, :pbkdf-nwf 554}` is v1.2's `:ref-1000-msecs`.
 
-2. **Upgrade backup `KeyChain`s** (e.g. an admin's) and pin their new public keys. For an ML-KEM receiver, any backup must use ML-KEM at least as strong, hybrid for hybrid. If an admin already has a pure ML-KEM keypair, the upgrade helper won't add a hybrid. Add one for default receivers with `(tempel/keychain-add-asymmetric-keypair keychain :ml-kem-768-x25519)`.
+2. **Upgrade backup `KeyChain`s** (e.g. an admin's). Save the upgraded private chain, update any offline copies, and test recovery with the reloaded chain **before** pinning its new public keys. Older copies can't recover anything saved with the new keys. The upgraded chain can still recover older data.
+
+   For an ML-KEM receiver, any backup must use ML-KEM at least as strong, hybrid for hybrid. If an admin already has a pure ML-KEM keypair, the upgrade helper won't add a hybrid. Add one for default receivers with `(tempel/keychain-add-asymmetric-keypair keychain :ml-kem-768-x25519)`.
 
    **Storing a `KeyChain` with a password or symmetric key still allows a classical backup**, even if the chain contains PQ private keys. Use `:require-pq? true` when saving to require that any backup uses ML-KEM.
 
-3. **Upgrade owners' `KeyChain`s**, e.g. at login. For a direct upgrade from v1.2 defaults with an admin backup, add the recommended keys and rotate the symmetric key once. Include the password and any existing `:ba-akm`, `:ba-content` and `:ba-aad` in `save-opts`. Save the private chain before publishing its public keys over an authenticated channel.
+3. **Upgrade owners' `KeyChain`s**, e.g. at login. For a direct upgrade from v1.2 defaults with an admin backup, add the recommended keys and rotate the symmetric key once. Include the password, any existing `:ba-akm`, `:ba-content` and `:ba-aad`, and any custom options like `:pbkdf-nwf` in `save-opts`. None of these carry over by themselves. Save the private chain before publishing its public keys over an authenticated channel.
 
    ```clojure
    (let [{:keys [keychain changed?]}
@@ -96,7 +99,9 @@ See the [`*config*` docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
 
    **Upgrading in stages?** Track backup changes and key rotation separately. `changed?` only tells you whether the helper added keys. A chain may already have all recommended keys and still need saving with a new backup. If any keys (even PQ keys) were previously recoverable through a classical backup, rotate those keys for future use. Keep old keys for reading.
 
-4. **Decide which signatures to accept.** A public `KeyChain` still accepts its old classical signatures. Once all your signers have upgraded, verify with `{:require-pq? true}` (use `{:require-pq? false}` for historical classical signatures).
+4. **Refresh stored public `KeyChain`s**, then decide which signatures to accept. An upgraded owner normally signs with a new key. Anyone with only the old public `KeyChain` can't verify that (`signed` throws), and can still only encrypt to the owner's classical keys.
+
+   A public `KeyChain` still accepts its old classical signatures. Once all your signers have upgraded, verify with `{:require-pq? true}` (use `{:require-pq? false}` for historical classical signatures).
 
 5. **Re-encrypt retained data** you want protected: data written with classical public keys stays classical. Decrypt and re-encrypt it under the new keys, verifying the result before retiring old keys. Copies an attacker has *already recorded* keep their original protection, and nothing can change that. For the same reason, rewrapping an old shared symmetric key under a PQ key doesn't help: recorded copies of the old wrap still reveal it. Generate a fresh key instead, and re-encrypt retained data under it.
 
@@ -108,7 +113,7 @@ See the [`*config*` docstring](https://cljdoc.org/d/com.taoensso/tempel/CURRENT/
 
 - **Signing** with a pinned `:sig-algo` (e.g. RSA-PSS) throws if it doesn't match the selected key. Omit it to follow the key's default, or supply a matching key.
 
-- **Signed encryption** to an ML-KEM receiver applies the same rules to the sender's copy as to backups. A hybrid receiver needs a hybrid key for the sender's copy too. If the sender lacks a suitable key, pass `:sender-readable? false` to omit that copy. To keep reading messages from `encrypt-signed-with-2-keypairs`, retain both halves of the old encryption keypair.
+- **Signed encryption** to an ML-KEM receiver applies the same rules to the sender's copy as to backups. A hybrid receiver needs a hybrid key for the sender's copy too. If the sender lacks a suitable key, pass `:sender-readable? false` to omit that copy. To keep reading messages from `encrypt-signed-with-2-keypairs`, keep old encryption keypairs (both halves) and old **public** signing keys at lower priority. Receivers need the sender's old public signing keys too, and backup recovery needs the old public keys of both.
 
 - **GraalVM native-image**: the GraalVM that **builds** the image must be based on a [qualifying JDK](#jvm-requirements), e.g. Oracle GraalVM 25.0.4+ or GraalVM Community 25.2+ (the Community 25.0.x line ended at 25.0.2, which doesn't qualify).
 
